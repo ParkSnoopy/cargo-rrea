@@ -47,12 +47,12 @@ The [current audit](../src/audit.rs) rejects old tags at actual header locations
   Preserve upstream attribution and licenses. Permit audit vocabulary inside application payloads.
 
 - [x] Remove emitted native UPX banners, PE section labels, and Linux memfd names through a source overlay with rebuilt x86_64 stubs.
-  Preserve source notices and licenses, verify the [fork source pin](../thirdparty/upx-source.json), and record the fork revision and executable hash.
+  Preserve source notices and licenses, and record available fork revision metadata and the executable hash.
 
 - [x] Coordinate native packer/stub format tags and remove post-packing `RREA` rewriting instead of blindly replacing runtime bytes.
 
 - [x] Keep the source patch manageable for upstream updates.
-  The fork now owns source changes and matching generated headers/maps. Follow its [pinning and acceptance procedure](upx-maintenance.md).
+  The fork now owns source changes and matching generated headers/maps. Follow its [update and acceptance procedure](upx-maintenance.md).
 
 - [ ] Evaluate structural detection separately from string detection, including stub instruction patterns and segment layout.
   **Evidence:** layout/disassembly and memfd probes show a recognizable loader despite empty mapping names.

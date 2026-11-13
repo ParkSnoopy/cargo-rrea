@@ -212,7 +212,7 @@ pub fn validate_packed(path: &Path) -> Result<PackedInspection> {
     let data = fs::read(path)?;
     let file = object::File::parse(data.as_slice())?;
     let (range, format) = match &file {
-        // Same bounded trailer search as pinned UPX's PackUnix::canUnpack.
+        // Same bounded trailer search as bundled UPX's PackUnix::canUnpack.
         object::File::Elf64(_) => (data.len().saturating_sub(8265)..data.len(), 22),
         object::File::Pe64(_) => {
             let mut start = data.len();

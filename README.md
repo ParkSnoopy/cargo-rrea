@@ -76,7 +76,7 @@ Their Rust code still receives the selected obfuscation passes.
 
 ## Packing
 
-UPX is built from the pinned [ParkSnoopy/upx](https://github.com/ParkSnoopy/upx) fork.  
+UPX is built from the bundled [ParkSnoopy/upx](https://github.com/ParkSnoopy/upx) fork sources.  
 
 - Linux and Windows x86_64 executables and shared libraries use `--opaque` by default.  
 - `--no-opaque` selects normal compression for all bundled artifacts.  

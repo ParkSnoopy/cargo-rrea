@@ -23,7 +23,7 @@ pub struct Tools {
 #[derive(Serialize)]
 pub struct UpxBuild {
     pub repository: &'static str,
-    pub revision: &'static str,
+    pub revision: Option<&'static str>,
     pub sha256: String,
 }
 
@@ -61,7 +61,7 @@ pub fn acquire(offline: bool) -> Result<Tools> {
 fn embedded_upx(root: &Path) -> Result<(PathBuf, UpxBuild)> {
     let build = UpxBuild {
         repository: "ParkSnoopy/upx",
-        revision: env!("RREA_UPX_REVISION"),
+        revision: option_env!("RREA_UPX_REVISION"),
         sha256: digest(UPX)?,
     };
     let directory = root.join(format!("upx-{}", build.sha256));

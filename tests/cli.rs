@@ -986,7 +986,7 @@ fn verify_distribution(target: &Path, dist: &Path, paths: &[PathBuf]) -> Result<
         report["upx"]
     );
     ensure!(
-        report["upx"]["revision"] == env!("RREA_UPX_REVISION"),
+        report["upx"]["revision"].as_str() == option_env!("RREA_UPX_REVISION"),
         "unexpected UPX revision: {}",
         report["upx"]
     );

@@ -149,23 +149,18 @@ Once a cache is selected, acquisition errors do not trigger a fallback to anothe
 | Cargo's `--offline` | Governs Cargo's network activity, not the custom downloader |
 | `cargo rrea build --offline` or `--frozen` | Forbids runtime compiler downloads |
 
-### UPX source integrity
+### UPX sources
 
-UPX is built from the pinned [ParkSnoopy/upx](https://github.com/ParkSnoopy/upx) [submodule](../thirdparty/upx), which tracks `devel`, or from the same sources bundled in the published crate.
-The [source pin](../thirdparty/upx-source.json) records the fork revision and a SHA-256 covering every source, generated stub, and recursive vendor file, excluding Git metadata.
-
-The digest is SHA-256 over sorted UTF-8 relative paths with `/` separators, each followed by a tab, the file's lowercase SHA-256, and LF.
-
-- Checkout and archive builds reject links, special files, missing or extra files, and changed content.
-- Checkout builds also require the pinned Git revision and clean recursive submodules.
-- Source-integrity failures abort before compiler acquisition.
-- The watched source pin is read on every build-script run. Normal builds use that revision rather than fetching branch updates or selecting a released UPX binary.
+UPX is built from the local [ParkSnoopy/upx](https://github.com/ParkSnoopy/upx) [submodule](../thirdparty/upx), which tracks `devel`, or from the sources bundled in the published crate.
+Builds accept local source changes without a separate revision pin, source checksum, or clean-tree requirement.
+Normal builds do not fetch branch updates or select a released UPX binary.
+Build reports include the Git HEAD revision when available, otherwise `null`, and the embedded executable's SHA-256.
 
 ### Native build and embedding
 
 The fork owns packer changes and matching generated headers/maps together.
-After source validation, CMake and Ninja build Debug for development/test profiles and Release for release profiles, honoring Cargo's job limit.
-Output stays under Cargo's `OUT_DIR`, keyed by the source path and fork revision.
+CMake and Ninja build Debug for development/test profiles and Release for release profiles, honoring Cargo's job limit.
+Output stays under Cargo's `OUT_DIR`, keyed by the source path.
 
 Linux native compilation remaps UPX source and build paths, including paths in assertions and debug information, so the embedded executable does not leak the checkout location into protected outputs.
 
@@ -238,7 +233,7 @@ With `--no-strip`, compiler metadata and its exports remain together.
 
 ### Packing and artifact audits
 
-The pinned fork supplies coordinated non-text format tags, native stubs, and lossless PE64 recovery.
+The bundled fork supplies coordinated non-text format tags, native stubs, and lossless PE64 recovery.
 The fork's Linux runtime guard checks visible process names at packed executable startup and shared-library initialization and can terminate the process even when a matching analysis tool is unrelated.
 
 Native PE64 packing preserves the original import/export layout in the stored or compressed source image while retaining the packed image's runtime tables.
@@ -246,7 +241,7 @@ Recovery restores those original source bytes.
 
 Artifact audits require:
 
-- One checksum-valid patched pack header in the pinned format's search region, valid ELF loader metadata, and rejection of original PE section labels.
+- One checksum-valid patched pack header in the bundled format's search region, valid ELF loader metadata, and rejection of original PE section labels.
 - Rejection of old or corrupt headers, including when application payloads contain `UPX!` or `RREA`.
 - Offset-bearing whole-file matches in `packed_audit.literal_hints`. Application strings, overlays, and compressed bytes are not classified as packer headers from text alone.
 - Retained Rust runtime hints recorded as notes and in the unpacked audit.
@@ -288,8 +283,7 @@ The report records compiler release provenance, the UPX fork repository and sour
 | [src/obfuscation.rs](../src/obfuscation.rs) | Shared default-on feature registry, CLI opt-outs, and LLVM flag selection |
 | [src/project.rs](../src/project.rs) | Cargo command selection and shared process/lock access |
 | [src/support.rs](../src/support.rs) | Shared child-process checks and file locks |
-| [build.rs](../build.rs) | Compiler bootstrap, pinned UPX source validation, native compilation, and embedding |
-| [thirdparty/upx-source.json](../thirdparty/upx-source.json) | UPX revision and recursive source-content digest for checkout and crate builds |
+| [build.rs](../build.rs) | Compiler bootstrap, UPX native compilation, and embedding |
 | [thirdparty/upx](../thirdparty/upx) | Fork-owned packer source, generated runtime stubs, and vendor dependencies |
 | [src/toolchain.rs](../src/toolchain.rs) | Compiler release selection, verified acquisition, and bounded ZIP extraction shared by bootstrap and runtime |
 | [src/tools.rs](../src/tools.rs) | Runtime cache selection and embedded UPX materialization |
@@ -344,19 +338,9 @@ git submodule update --remote thirdparty/upx
 git -C thirdparty/upx submodule update --init --recursive
 ```
 
-Review and record the changed gitlink with the consuming code, and update the source pin's revision and digest together.
+Review and record the changed gitlink with the consuming code.
 Maintain source changes and regenerated native headers/maps in the fork using the [maintenance procedure](upx-maintenance.md).
 Do not merge generated numeric arrays or restore local overlays in the consuming repository.
-Read the new revision with `git -C thirdparty/upx rev-parse HEAD` and compute the canonical source digest from the repository root:
-
-```sh
-set -o pipefail
-git -c core.quotePath=false -C thirdparty/upx ls-files --recurse-submodules | LC_ALL=C sort |
-while IFS= read -r path; do
-    checksum=$(sha256sum "thirdparty/upx/$path") || exit 1
-    printf '%s\t%s\n' "$path" "${checksum%% *}"
-done | sha256sum
-```
 
 UPX's [LICENSE](../thirdparty/upx/LICENSE) and [COPYING](../thirdparty/upx/COPYING) remain in the upstream checkout.
 

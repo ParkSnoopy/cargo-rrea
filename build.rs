@@ -1,4 +1,4 @@
-//! Prepare the obfuscating toolchain and embed the pinned UPX executable.
+//! Prepare the obfuscating toolchain and embed the bundled UPX executable.
 
 #[path = "src/support.rs"]
 mod support;
@@ -8,119 +8,38 @@ mod toolchain;
 use std::{
     env,
     ffi::OsStr,
-    fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
 };
 
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UpxSource {
-    revision: String,
-    sha256: String,
-}
-
-fn source_files(root: &Path, directory: &Path, files: &mut Vec<String>) -> Result<()> {
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        if entry.file_name() == OsStr::new(".git") {
-            continue;
+fn source_revision(source: &Path, output: &mut impl Write) -> Result<()> {
+    if source.join(".git").exists() {
+        if let Some(directory) = git(source, &["rev-parse", "--absolute-git-dir"]) {
+            let directory = PathBuf::from(directory);
+            for path in [directory.join("HEAD"), directory.join("refs")] {
+                writeln!(output, "cargo:rerun-if-changed={}", path.display())?;
+            }
         }
-        let path = entry.path();
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            source_files(root, &path, files)?;
-        } else {
-            ensure!(
-                kind.is_file(),
-                "UPX source contains a link or special file: {}",
-                path.display()
-            );
-            let relative = path
-                .strip_prefix(root)?
-                .to_str()
-                .context("UPX source path must be UTF-8")?
-                .replace('\\', "/");
-            ensure!(
-                !relative.contains(['\t', '\r', '\n']),
-                "invalid UPX source path: {relative}"
-            );
-            files.push(relative);
+        if let Some(revision) = git(source, &["rev-parse", "HEAD"]) {
+            writeln!(output, "cargo:rustc-env=RREA_UPX_REVISION={revision}")?;
         }
     }
     Ok(())
 }
 
-fn source_revision(source: &Path, output: &mut impl Write) -> Result<String> {
-    let pin_path = source.with_file_name("upx-source.json");
-    writeln!(output, "cargo:rerun-if-changed={}", pin_path.display())?;
-    let pin: UpxSource = serde_json::from_slice(&fs::read(pin_path)?)?;
-    if source.join(".git").exists() {
-        ensure!(
-            Path::new(&git(source, &["rev-parse", "--show-toplevel"])?).canonicalize()?
-                == source.canonicalize()?,
-            "thirdparty/upx is not an initialized Git submodule"
-        );
-        ensure!(
-            git(
-                source,
-                &[
-                    "status",
-                    "--porcelain",
-                    "--untracked-files=all",
-                    "--ignore-submodules=none"
-                ]
-            )?
-            .is_empty(),
-            "UPX submodule or its vendor dependencies have uncommitted changes"
-        );
-        ensure!(
-            git(source, &["rev-parse", "HEAD"])? == pin.revision,
-            "UPX checkout does not match the pinned revision {}",
-            pin.revision
-        );
-        let git_directory = PathBuf::from(git(source, &["rev-parse", "--absolute-git-dir"])?);
-        for path in [git_directory.join("HEAD"), git_directory.join("refs")] {
-            writeln!(output, "cargo:rerun-if-changed={}", path.display())?;
-        }
-    }
-    let mut files = Vec::new();
-    source_files(source, source, &mut files)?;
-    files.sort();
-    let mut manifest = Vec::new();
-    for path in files {
-        writeln!(
-            manifest,
-            "{path}\t{}",
-            toolchain::sha256(&source.join(&path))?
-        )?;
-    }
-    let digest = toolchain::digest(manifest.as_slice())?;
-    ensure!(
-        digest == pin.sha256,
-        "UPX source checksum mismatch for {}: expected {}, got {digest}",
-        pin.revision,
-        pin.sha256
-    );
-    Ok(pin.revision)
-}
-
-fn git(source: &Path, args: &[&str]) -> Result<String> {
+fn git(source: &Path, args: &[&str]) -> Option<String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(source)
         .args(args)
-        .output()?;
-    ensure!(
-        output.status.success(),
-        "cannot inspect UPX submodule: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8(output.stdout).ok()?.trim().to_owned())
 }
 
 fn checked(command: &mut Command) -> Result<()> {
@@ -179,7 +98,7 @@ fn main() -> Result<()> {
         "cross-compilation is not supported"
     );
     let mut output = io::stdout().lock();
-    let revision = source_revision(&source, &mut output)?;
+    source_revision(&source, &mut output)?;
     writeln!(output, "cargo:rerun-if-changed={}", source.display())?;
 
     for variable in ["CC", "CXX", "CFLAGS", "CXXFLAGS", "CARGO_NET_OFFLINE"] {
@@ -188,11 +107,10 @@ fn main() -> Result<()> {
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     // Cargo can reuse OUT_DIR when switching between a checkout and its extracted crate.
     let source_key = toolchain::digest(
-        format!(
-            "{}\n{revision}",
-            source.to_str().context("UPX source path must be UTF-8")?
-        )
-        .as_bytes(),
+        source
+            .to_str()
+            .context("UPX source path must be UTF-8")?
+            .as_bytes(),
     )?;
     let build = out_dir.join("upx").join(source_key);
     let configuration = if env::var("PROFILE")? == "release" {
@@ -238,6 +156,5 @@ fn main() -> Result<()> {
         "cargo:rustc-env=RREA_UPX_PATH={}",
         executable.display()
     )?;
-    writeln!(output, "cargo:rustc-env=RREA_UPX_REVISION={revision}")?;
     Ok(())
 }
