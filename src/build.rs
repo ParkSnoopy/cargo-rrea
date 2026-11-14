@@ -188,6 +188,18 @@ fn check_tools(tools: &tools::Tools, target: &str, obfuscation: &Obfuscation) ->
             .any(|line| line == format!("host: {target}")),
         "downloaded compiler host does not match {target}"
     );
+    if obfuscation.enabled(Feature::Dummy) {
+        project::checked_output(
+            Command::new(&tools.compiler)
+                .args(["-Cllvm-args=--irobf-dummy", "--print=cfg"]),
+        )
+        .with_context(|| {
+            format!(
+                "compiler {} cannot enable dummy-code routes; use a release with --irobf-dummy support or explicitly pass --no-dummy",
+                tools.compiler_release.tag
+            )
+        })?;
+    }
     if obfuscation.enabled(Feature::Upx) {
         project::checked_output(Command::new(&tools.upx).arg("--version"))?;
     }

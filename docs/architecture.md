@@ -61,6 +61,7 @@ Each selection disables the indicated transformation:
 | `--no-indgv` | Arkari indirect global-variable references |
 | `--no-cse` | Arkari constant-string encryption |
 | `--no-fla` | Arkari control-flow flattening |
+| `--no-dummy` | Arkari randomized dummy-code routes |
 | `--no-cie` | Arkari constant-integer encryption |
 | `--no-cfe` | Arkari constant-floating-point encryption |
 | `--no-mangle library` | Library filename and loader-reference mangling |
@@ -73,9 +74,12 @@ Each selection disables the indicated transformation:
 
 Repeated `--no-mangle` selectors and comma-separated values are combined.
 
+Dummy routes require a compiler that accepts `--irobf-dummy`. Preflight checks this before application compilation and rejects unsupported compilers instead of silently disabling protection. The currently selected `R1991-L2311` release predates this pass; use `--no-dummy` until a supporting compiler release is published and selected in `src/toolchain.rs`.
+The pass inserts bounded, randomly selected arithmetic kernels on never-taken branches. It changes generated code, not application results; it does not guarantee resistance to dynamic analysis. Cached Cargo artifacts are reused unless compilation is required.
+
 ### Policy propagation
 
-- The Arkari master gate is emitted only when at least one of its seven passes is selected. Disabling every pass removes injected obfuscation LLVM flags while preserving the compiler, linkage, and remaining transformations.
+- The Arkari master gate is emitted only when at least one of its eight passes is selected. Disabling every pass removes injected obfuscation LLVM flags while preserving the compiler, linkage, and remaining transformations.
 - The selected feature set is serialized into one compiler policy and contributes to the build-cache key. The wrapper, post-link stages, and reports consume that policy.
 - External LLVM arguments remain rejected even when all passes are disabled.
 - LTO restrictions, the unwind panic strategy, runtime-metadata comparisons, input integrity, and atomic publication remain mandatory.

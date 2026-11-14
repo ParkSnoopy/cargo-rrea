@@ -11,6 +11,7 @@ pub enum Feature {
     Indgv,
     Cse,
     Fla,
+    Dummy,
     Cie,
     Cfe,
     MangleLibrary,
@@ -57,6 +58,12 @@ const FEATURES: &[(Feature, &str, &str, Option<&str>)] = &[
         "no-fla",
         "Disable Arkari control-flow flattening",
         Some("-Cllvm-args=--irobf-fla"),
+    ),
+    (
+        Feature::Dummy,
+        "no-dummy",
+        "Disable Arkari randomized dummy-code routes",
+        Some("-Cllvm-args=--irobf-dummy"),
     ),
     (
         Feature::Cie,

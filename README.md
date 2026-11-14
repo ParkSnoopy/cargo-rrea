@@ -34,6 +34,7 @@ cargo rrea build --release
 ```
 
 Release builds enable every implemented obfuscation feature, including library filename and ELF Rust symbol mangling.  
+The selected compiler release `R1991-L2311` lacks the new dummy-code pass: use `cargo rrea build --release --no-dummy` until a supporting release is published and selected. Unsupported compilers fail preflight rather than silently omitting the pass.  
 
 | Argument | Effect |
 | --- | --- |

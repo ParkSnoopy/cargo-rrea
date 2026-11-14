@@ -18,6 +18,7 @@ const OPT_OUTS: &[(&[&str], &str)] = &[
     (&["--no-indgv"], "indgv"),
     (&["--no-cse"], "cse"),
     (&["--no-fla"], "fla"),
+    (&["--no-dummy"], "dummy"),
     (&["--no-cie"], "cie"),
     (&["--no-cfe"], "cfe"),
     (&["--no-mangle", "library"], "mangle-library"),
@@ -541,6 +542,19 @@ fn real_native_pipeline_preserves_behavior_and_failed_build_keeps_outputs() -> R
     Ok(())
 }
 
+#[test]
+#[ignore = "runs the native pipeline with dummy routes explicitly disabled"]
+fn real_dummy_opt_out_preserves_behavior() -> Result<()> {
+    if cfg!(windows) {
+        verify_native_pipeline(
+            &["--no-dummy", "--no-mangle", "symbol"],
+            &["dummy", "mangle-symbols"],
+        )
+    } else {
+        verify_native_pipeline(&["--no-dummy"], &["dummy"])
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs every obfuscation opt-out and the all-disabled policy through the native pipeline"]
@@ -735,11 +749,13 @@ fn verify_obfuscation(distribution: &Distribution, disabled: &[&str]) -> Result<
         .map(|name| name.as_str().context("invalid feature"))
         .collect::<Result<_>>()?;
     ensure!(disabled == reported, "incorrect disabled feature report");
-    let mut expected: Vec<_> = ["indbr", "icall", "indgv", "cse", "fla", "cie", "cfe"]
-        .into_iter()
-        .filter(|name| !disabled.contains(name))
-        .map(|name| format!("-Cllvm-args=--irobf-{name}"))
-        .collect();
+    let mut expected: Vec<_> = [
+        "indbr", "icall", "indgv", "cse", "fla", "dummy", "cie", "cfe",
+    ]
+    .into_iter()
+    .filter(|name| !disabled.contains(name))
+    .map(|name| format!("-Cllvm-args=--irobf-{name}"))
+    .collect();
     if !expected.is_empty() {
         expected.insert(0, "-Cllvm-args=--irobf".to_owned());
     }
