@@ -13,7 +13,6 @@ use sha2::{Digest, Sha256};
 use crate::support::{checked_output, lock, progress};
 
 const COMPILER_REPO: &str = "ParkSnoopy/rust_llvm-arkari_ollvm";
-const COMPILER_TAG: &str = "R1991-L2311";
 
 const MAX_ARCHIVE: u64 = 1024 * 1024 * 1024;
 const MAX_EXTRACTED: u64 = 4 * MAX_ARCHIVE;
@@ -37,7 +36,7 @@ pub fn host() -> Result<&'static str> {
 }
 
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseAsset {
     pub repository: String,
@@ -122,10 +121,12 @@ fn safe_name(value: &str) -> bool {
 }
 
 
-fn install_compiler(root: &Path, host: &str, offline: bool) -> Result<(PathBuf, ReleaseAsset)> {
+fn latest_compiler(root: &Path, host: &str) -> Result<ReleaseAsset> {
     #[derive(Deserialize)]
     struct Release {
         tag_name: String,
+        draft: bool,
+        prerelease: bool,
         assets: Vec<Asset>,
     }
     #[derive(Deserialize)]
@@ -135,38 +136,18 @@ fn install_compiler(root: &Path, host: &str, offline: bool) -> Result<(PathBuf, 
         digest: Option<String>,
         browser_download_url: String,
     }
-    let kind = "compiler";
     let repository = COMPILER_REPO;
-    let record_path = root.join("compiler.json");
-    if record_path.exists() {
-        let record: ReleaseAsset = serde_json::from_slice(&fs::read(&record_path)?)
-            .with_context(|| format!("invalid cache record {}", record_path.display()))?;
-        record.validate(host)?;
-        let destination = root.join(format!("{kind}-{}", record.tag));
-        ensure!(
-            destination.is_dir(),
-            "cached {kind} is missing: {}",
-            destination.display()
-        );
-        if record.tag == COMPILER_TAG {
-            return Ok((destination, record));
-        }
-    }
-    ensure!(
-        !offline,
-        "{kind} {COMPILER_TAG} is not cached; offline mode forbids downloading it"
-    );
     progress(format_args!("resolving {repository} release"))?;
     let response = tempfile::NamedTempFile::new_in(root)?;
     download(
-        &format!("https://api.github.com/repos/{repository}/releases/tags/{COMPILER_TAG}"),
+        &format!("https://api.github.com/repos/{repository}/releases/latest"),
         response.path(),
         4 * 1024 * 1024,
     )?;
     let release: Release = serde_json::from_slice(&fs::read(response.path())?)?;
     ensure!(
-        release.tag_name == COMPILER_TAG,
-        "unexpected compiler release"
+        !release.draft && !release.prerelease,
+        "latest compiler release must be stable and published"
     );
     let name = format!("{host}.zip");
     let asset = release
@@ -191,6 +172,43 @@ fn install_compiler(root: &Path, host: &str, offline: bool) -> Result<(PathBuf, 
         asset.browser_download_url == record.url(),
         "unexpected asset download URL"
     );
+    Ok(record)
+}
+
+fn install_compiler(root: &Path, host: &str, offline: bool) -> Result<(PathBuf, ReleaseAsset)> {
+    let kind = "compiler";
+    let record_path = root.join("compiler.json");
+    let cached = if record_path.exists() {
+        let record: ReleaseAsset = serde_json::from_slice(&fs::read(&record_path)?)
+            .with_context(|| format!("invalid cache record {}", record_path.display()))?;
+        record.validate(host)?;
+        let destination = root.join(format!("{kind}-{}", record.tag));
+        ensure!(
+            destination.is_dir(),
+            "cached {kind} is missing: {}",
+            destination.display()
+        );
+        if offline {
+            return Ok((destination, record));
+        }
+        Some(record)
+    } else {
+        None
+    };
+    ensure!(
+        !offline,
+        "{kind} is not cached; offline mode forbids resolving or downloading it"
+    );
+    let record = latest_compiler(root, host)?;
+    if let Some(cached) = cached {
+        if cached == record {
+            return Ok((root.join(format!("{kind}-{}", record.tag)), record));
+        }
+        ensure!(
+            cached.tag != record.tag,
+            "cached compiler release metadata changed; inspect the cache before retrying"
+        );
+    }
     let archive = tempfile::NamedTempFile::new_in(root)?;
     progress(format_args!("downloading {} {}", kind, record.tag))?;
     download(&record.url(), archive.path(), MAX_ARCHIVE)?;
@@ -352,6 +370,41 @@ pub fn extract_zip(archive: &Path, destination: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn offline_reuses_cached_release_without_a_version_pin() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let host = host()?;
+        let record = ReleaseAsset {
+            repository: COMPILER_REPO.to_owned(),
+            tag: "test-unpinned".to_owned(),
+            name: format!("{host}.zip"),
+            sha256: "0".repeat(64),
+            bytes: 1,
+        };
+        let destination = root.path().join(format!("compiler-{}", record.tag));
+        fs::create_dir(&destination)?;
+        let record_path = root.path().join("compiler.json");
+        let bytes = serde_json::to_vec(&record)?;
+        fs::write(&record_path, &bytes)?;
+        let (cached_path, cached) = install_compiler(root.path(), host, true)?;
+        ensure!(
+            cached_path == destination && cached == record,
+            "cache changed"
+        );
+        ensure!(
+            fs::read(&record_path)? == bytes,
+            "offline record was rewritten"
+        );
+        let mut invalid = record;
+        invalid.sha256.clear();
+        fs::write(&record_path, serde_json::to_vec(&invalid)?)?;
+        ensure!(
+            install_compiler(root.path(), host, true).is_err(),
+            "offline mode accepted invalid cache metadata"
+        );
+        Ok(())
+    }
 
     #[test]
     fn extraction_rejects_traversal_and_links() -> Result<()> {

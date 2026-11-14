@@ -345,10 +345,6 @@ fn cargo_bootstrap_prepares_a_runnable_matching_toolchain() -> Result<()> {
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(cache.join("compiler.json"))?)?;
     let tag = record["tag"].as_str().context("missing compiler tag")?;
-    ensure!(
-        tag == "R1991-L2311",
-        "bootstrap reused an unsupported compiler"
-    );
     let toolchain = cache.join(format!("compiler-{tag}/stage1"));
     let host = cache
         .file_name()
@@ -376,6 +372,10 @@ fn cargo_bootstrap_prepares_a_runnable_matching_toolchain() -> Result<()> {
             .any(|line| line == format!("host: {host}")),
         "compiler host mismatch"
     );
+    success(
+        Command::new(toolchain.join(format!("bin/rustc{}", std::env::consts::EXE_SUFFIX)))
+            .args(["-Cllvm-args=--irobf-dummy", "--print=cfg"]),
+    )?;
     success(
         Command::new(
             toolchain
@@ -445,18 +445,19 @@ fn offline_cache_miss_and_unsupported_targets_do_not_publish() -> Result<()> {
         .path()
         .join("cargo-rrea")
         .join(bootstrap.file_name().context("missing host")?);
-    fs::create_dir_all(stale_cache.join("compiler-R1990-L2311"))?;
+    fs::create_dir_all(stale_cache.join("compiler-test-cached"))?;
     let mut stale: serde_json::Value =
         serde_json::from_slice(&fs::read(bootstrap.join("compiler.json"))?)?;
-    stale["tag"] = "R1990-L2311".into();
+    stale["tag"] = "test-cached".into();
     let stale = serde_json::to_vec(&stale)?;
     let record = stale_cache.join("compiler.json");
     fs::write(&record, &stale)?;
     let output = command.output()?;
     ensure!(
         !output.status.success()
-            && String::from_utf8_lossy(&output.stderr).contains("R1991-L2311 is not cached"),
-        "offline stale cache was not rejected: {}",
+            && String::from_utf8_lossy(&output.stderr)
+                .contains("compiler archive has no stage1/bin/rustc"),
+        "offline incomplete cache was not rejected: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     ensure!(

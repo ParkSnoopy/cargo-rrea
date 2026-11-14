@@ -74,7 +74,7 @@ Each selection disables the indicated transformation:
 
 Repeated `--no-mangle` selectors and comma-separated values are combined.
 
-Dummy routes require a compiler that accepts `--irobf-dummy`. Preflight checks this before application compilation and rejects unsupported compilers instead of silently disabling protection. The currently selected `R1991-L2311` release predates this pass; use `--no-dummy` until a supporting compiler release is published and selected in `src/toolchain.rs`.
+Dummy routes require a compiler that accepts `--irobf-dummy`. Preflight checks this before application compilation and rejects unsupported compilers instead of silently disabling protection. The selected compiler must support this pass unless `--no-dummy` explicitly disables it.
 The pass inserts bounded, randomly selected arithmetic kernels on never-taken branches. It changes generated code, not application results; it does not guarantee resistance to dynamic analysis. Cached Cargo artifacts are reused unless compilation is required.
 
 ### Policy propagation
@@ -125,15 +125,15 @@ Development, test, and release profiles share this toolchain cache.
 
 The shared [toolchain module](../src/toolchain.rs) owns acquisition:
 
-1. Resolve the pinned compiler release, including Rust byte-string support, through the GitHub API.
+1. Resolve GitHub’s latest stable compiler release through `/releases/latest` on every online acquisition; there is no fixed release tag.
 2. Verify the expected host asset, HTTPS URL, archive size, and SHA-256.
 3. Extract the ZIP within bounds, rejecting traversal, links, and special files.
 4. Check the compiler/sysroot layout. Require a runnable compiler reporting the matching host and a runnable `stage1/lib/rustlib/<host>/bin/llvm-objcopy`.
 5. Publish the completed compiler directory, then atomically publish its release record.
 
 A file lock serializes acquisition.
-A matching cached release avoids network access; an older release is replaced only after the new one is verified.
-Offline mismatches leave the cache record unchanged, and invalid installations fail instead of selecting another compiler.
+Online acquisition checks release metadata even when a compiler is cached. Matching tag, asset name, size and SHA-256 reuse the installed compiler without downloading the archive. A different release is installed and verified before its cache record replaces the previous one. Changed metadata for the same cached tag is rejected for inspection.
+Offline acquisition reuses the recorded compiler without querying GitHub or rewriting the record. Missing or invalid installations fail; online resolution failures do not silently fall back to cached releases. Compiler capability checks still apply.
 
 Preflight and stripping both use the bundled objcopy rather than a system executable.
 
@@ -149,9 +149,9 @@ Once a cache is selected, acquisition errors do not trigger a fallback to anothe
 
 | Control | Network scope |
 | --- | --- |
-| `CARGO_NET_OFFLINE=true` | Forbids bootstrap downloads; an empty cache fails |
+| `CARGO_NET_OFFLINE=true` | Forbids bootstrap release queries and downloads; an empty cache fails |
 | Cargo's `--offline` | Governs Cargo's network activity, not the custom downloader |
-| `cargo rrea build --offline` or `--frozen` | Forbids runtime compiler downloads |
+| `cargo rrea build --offline` or `--frozen` | Forbids runtime compiler release queries and downloads |
 
 ### UPX sources
 
