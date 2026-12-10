@@ -97,6 +97,20 @@ The selected packing mode applies uniformly to every artifact in the runtime bun
 Opaque mode is reversible scrambling, not encryption, and can increase output size.
 The bundled helper and its installation prerequisites remain required when runtime packing is disabled.
 
+### Analysis response
+
+Without `--dummy`, the Linux x86-64 UPX guard retains its SIGSEGV response to an analysis-tool match.
+`--dummy 2048` selects an embedded static build of `https://github.com/mevdschee/2048.c` instead, for every executable and shared library in the bundle.
+The guard runs before restoring the original payload; a match replaces the process with the game, never resumes the application, and ignores the application's arguments.
+A shared-library match replaces its host process too.
+Ordinary launches retain application behavior.
+The game inherits standard input/output, uses `memfd_create` and executable `/proc/self/fd` access, and requires no sidecar, runtime download, or installed libc.
+If launching the selected game fails, the process exits with status 126 rather than entering the application.
+The option conflicts with `--no-upx` and rejects non-Linux targets before metadata discovery or tool acquisition.
+It is independent of `--no-dummy`, which controls LLVM's arithmetic routes.
+The selected response is recorded in policy/cache identity and build reports; the packed-header response bit must match before publication.
+The game can increase output size even with normal compression.
+
 ### Symbol selection
 
 ELF symbol renaming is default-on under the closed-bundle contract below.

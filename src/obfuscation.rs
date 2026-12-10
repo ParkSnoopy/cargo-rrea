@@ -28,6 +28,13 @@ enum Mangle {
     Library,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ValueEnum)]
+pub enum DummyProgram {
+    #[value(name = "2048")]
+    #[serde(rename = "2048")]
+    Game2048,
+}
+
 const FEATURES: &[(Feature, &str, &str, Option<&str>)] = &[
     (
         Feature::Indbr,
@@ -102,6 +109,8 @@ const FEATURES: &[(Feature, &str, &str, Option<&str>)] = &[
 #[serde(deny_unknown_fields)]
 pub struct Obfuscation {
     pub disabled: BTreeSet<Feature>,
+    #[serde(default)]
+    pub dummy: Option<DummyProgram>,
 }
 
 impl Obfuscation {
@@ -133,6 +142,14 @@ impl Args for Obfuscation {
                     .action(ArgAction::SetTrue),
             );
         }
+        command = command.arg(
+            Arg::new("dummy")
+                .long("dummy")
+                .value_name("PROGRAM")
+                .help("Run an embedded game on runtime analysis detection (Linux x86-64 only)")
+                .value_parser(clap::value_parser!(DummyProgram))
+                .conflicts_with("no-upx"),
+        );
         command.arg(
             Arg::new("no-mangle")
                 .long("no-mangle")
@@ -155,6 +172,7 @@ impl Args for Obfuscation {
 impl FromArgMatches for Obfuscation {
     fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
         Ok(Self {
+            dummy: matches.get_one::<DummyProgram>("dummy").copied(),
             disabled: FEATURES
                 .iter()
                 .filter(|(_, flag, _, _)| matches.get_flag(flag))
@@ -176,8 +194,11 @@ impl FromArgMatches for Obfuscation {
     }
 
     fn update_from_arg_matches(&mut self, matches: &ArgMatches) -> Result<(), clap::Error> {
-        self.disabled
-            .extend(Self::from_arg_matches(matches)?.disabled);
+        let update = Self::from_arg_matches(matches)?;
+        self.disabled.extend(update.disabled);
+        if update.dummy.is_some() {
+            self.dummy = update.dummy;
+        }
         Ok(())
     }
 }

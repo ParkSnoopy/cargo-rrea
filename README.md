@@ -45,6 +45,7 @@ Online builds select the latest stable compiler release from GitHub; offline bui
 | `--no-mangle` | Disable both mangling policies. |
 | `--keep-symbol NAME` | Preserve an externally consumed or runtime-looked-up Rust name under the [closed-bundle contract](docs/rust-fingerprints.md#closed-bundle-symbol-map). |
 | `--no-strip` | Retain the project's debug and strip settings. |
+| `--dummy 2048` | Run embedded 2048 instead of the application on runtime analysis detection (Linux x86_64 only; requires UPX). |
 
 Builds use `panic = "unwind"` to match the shared runtime, even when the project requests `abort`.  
 Profile overrides apply to the build process rather than `Cargo.toml`.  
@@ -82,6 +83,8 @@ UPX is built from the bundled [ParkSnoopy/upx](https://github.com/ParkSnoopy/upx
 - Linux and Windows x86_64 executables and shared libraries use `--opaque` by default.  
 - `--no-opaque` selects normal compression for all bundled artifacts.  
 - `--no-upx` disables packing for both executables and libraries.  
+
+The Linux startup guard crashes on analysis detection by default. `--dummy 2048` replaces that response with the console game from `https://github.com/mevdschee/2048.c`; ordinary launches still run the application. The game is embedded, needs no sidecar or runtime download, and applies to both packing modes and shared libraries. A library detection replaces the entire host process. `--no-dummy` independently disables LLVM dummy-code routes, not this runtime response.  
 
 Recovery requires the matching patched packer because stock UPX does not support the modified format.  
 

@@ -19,7 +19,7 @@ use crate::{
     audit,
     dynamic,
     mangle,
-    obfuscation::{Feature, Obfuscation},
+    obfuscation::{DummyProgram, Feature, Obfuscation},
     project,
     runtime,
     support::progress,
@@ -104,6 +104,7 @@ pub fn run(options: &BuildOptions) -> Result<()> {
         panic_strategy: PANIC_STRATEGY,
         obfuscation: &obfuscation.llvm_flags(),
         disabled_obfuscation: &obfuscation.disabled,
+        dummy: obfuscation.dummy,
         mangle_library: obfuscation.enabled(Feature::MangleLibrary),
         symbol_mangling: obfuscation
             .enabled(Feature::MangleSymbols)
@@ -160,6 +161,10 @@ fn print_distribution(
 
 fn check_target(options: &BuildOptions) -> Result<&'static str> {
     let target = tools::host()?;
+    ensure!(
+        options.obfuscation.dummy.is_none() || target == "x86_64-unknown-linux-gnu",
+        "--dummy 2048 requires the Linux x86-64 runtime analysis guard"
+    );
     ensure!(
         options
             .target
@@ -399,8 +404,7 @@ fn prepare_artifacts(
                     &unpacked_audit,
                     &unpacked_sha256,
                     prohibited,
-                    strip,
-                    obfuscation.enabled(Feature::Opaque),
+                    obfuscation,
                 )
             })
             .transpose()?;
@@ -424,15 +428,19 @@ fn pack_artifact(
     unpacked_audit: &audit::Inspection,
     unpacked_sha256: &str,
     prohibited: &[&Path],
-    strip: bool,
-    opaque: bool,
+    obfuscation: &Obfuscation,
 ) -> Result<audit::PackedInspection> {
+    let strip = obfuscation.enabled(Feature::Strip);
+    let opaque = obfuscation.enabled(Feature::Opaque);
     progress(format_args!("packing {}", clean.display()))?;
     let packed = clean.with_extension("rrea-packed");
     let mut pack = Command::new(&tools.upx);
     pack.args(["--no-env", "--best", "--overlay=copy"]);
     if opaque {
         pack.arg("--opaque");
+    }
+    if obfuscation.dummy == Some(DummyProgram::Game2048) {
+        pack.args(["--dummy", "2048"]);
     }
     if cfg!(windows) {
         pack.args([
@@ -465,6 +473,10 @@ fn pack_artifact(
     ensure!(
         packed_audit.opaque == opaque,
         "UPX opaque mode does not match the selected policy"
+    );
+    ensure!(
+        packed_audit.dummy_2048 == obfuscation.dummy.is_some(),
+        "UPX dummy program does not match the selected policy"
     );
     fs::remove_file(clean)?;
     fs::remove_file(&recovered)?;
@@ -1033,6 +1045,7 @@ struct BuildReport<'a> {
     panic_strategy: &'a str,
     obfuscation: &'a [&'a str],
     disabled_obfuscation: &'a BTreeSet<Feature>,
+    dummy: Option<DummyProgram>,
     mangle_library: bool,
     symbol_mangling: Option<&'a symbols::Plan>,
     removed_metadata_symbols: &'a BTreeSet<String>,

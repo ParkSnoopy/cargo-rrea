@@ -122,6 +122,10 @@ fn build_subcommand_exposes_options_and_rejects_invalid_invocations() -> Result<
         vec!["build", "--release", "--no-mangle", "unknown"],
         vec!["build", "--release", "--no-mangle="],
         vec!["build", "--release", "--no-mangle=symbol,unknown"],
+        vec!["build", "--release", "--dummy"],
+        vec!["build", "--release", "--dummy", "unknown"],
+        vec!["build", "--release", "--dummy", "2048", "--no-upx"],
+        vec!["build", "--release", "--no-upx", "--dummy", "2048"],
     ] {
         let output = cli().args(&args).output()?;
         ensure!(
@@ -148,6 +152,7 @@ fn build_subcommand_exposes_options_and_rejects_invalid_invocations() -> Result<
         "--locked",
         "--target",
         "--jobs",
+        "--dummy",
         "--quiet",
         "--keep-symbol",
     ]
@@ -574,6 +579,17 @@ fn real_obfuscation_opt_out_pipeline_preserves_behavior() -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "builds embedded 2048 with normal/opaque packing and analysis detection"]
+fn real_2048_analysis_response_preserves_normal_behavior() -> Result<()> {
+    verify_native_pipeline(&["--dummy", "2048"], &[])?;
+    verify_native_pipeline(
+        &["--dummy", "2048", "--no-opaque", "--no-dummy"],
+        &["opaque", "dummy"],
+    )
+}
+
 fn verify_native_pipeline(selection: &[&str], disabled: &[&str]) -> Result<()> {
     let root = fixture()?;
     verify_native_fixture(&root, selection, disabled).map_err(|error| {
@@ -648,6 +664,14 @@ fn verify_native_fixture(
     );
     verify_behavior(&baseline, &paths)?;
     let distribution = verify_distribution(&target, &dist, &paths)?;
+    ensure!(
+        distribution.report["dummy"].as_str() == selection.contains(&"--dummy").then_some("2048"),
+        "incorrect dummy program report"
+    );
+    #[cfg(target_os = "linux")]
+    if selection.contains(&"--dummy") {
+        verify_game_response(&paths)?;
+    }
     verify_symbol_report(&distribution.report, !disabled.contains(&"mangle-symbols"))?;
     ensure!(
         distribution.report["mangle_library"] == !disabled.contains(&"mangle-library"),
@@ -892,7 +916,7 @@ fn verify_republication(
 }
 
 fn policy_arguments(report: &serde_json::Value) -> Result<Vec<String>> {
-    report["disabled_obfuscation"]
+    let mut arguments: Vec<String> = report["disabled_obfuscation"]
         .as_array()
         .context("missing disabled features")?
         .iter()
@@ -903,7 +927,11 @@ fn policy_arguments(report: &serde_json::Value) -> Result<Vec<String>> {
                 feature => format!("--no-{feature}"),
             })
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    if let Some(program) = report["dummy"].as_str() {
+        arguments.extend(["--dummy".to_owned(), program.to_owned()]);
+    }
+    Ok(arguments)
 }
 
 fn verify_rebuilt_policy(target: &Path, original: &Distribution) -> Result<()> {
@@ -916,9 +944,33 @@ fn verify_rebuilt_policy(target: &Path, original: &Distribution) -> Result<()> {
         serde_json::from_slice(&fs::read(reports[0].join("build.json"))?)?;
     ensure!(
         report["disabled_obfuscation"] == original.report["disabled_obfuscation"]
-            && report["obfuscation"] == original.report["obfuscation"],
+            && report["obfuscation"] == original.report["obfuscation"]
+            && report["dummy"] == original.report["dummy"],
         "republication changed policy"
     );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn verify_game_response(paths: &[PathBuf]) -> Result<()> {
+    use std::{os::unix::process::CommandExt, process::Stdio, thread, time::Duration};
+
+    for path in paths {
+        let mut inspector = Command::new("sleep")
+            .arg0("/opt/ghidra/ghidraRun")
+            .arg("30")
+            .spawn()?;
+        thread::sleep(Duration::from_millis(200));
+        let result = Command::new(path).stdin(Stdio::null()).output();
+        let _ = inspector.kill();
+        inspector.wait()?;
+        let output = result?;
+        ensure!(output.status.success(), "game failed: {:?}", output.status);
+        ensure!(
+            String::from_utf8(output.stdout)?.contains("2048.c"),
+            "analysis detection did not run the embedded game"
+        );
+    }
     Ok(())
 }
 
