@@ -105,6 +105,7 @@ pub fn run(options: &BuildOptions) -> Result<()> {
         obfuscation: &obfuscation.llvm_flags(),
         disabled_obfuscation: &obfuscation.disabled,
         dummy: obfuscation.dummy,
+        vm_depth: obfuscation.vm_depth,
         mangle_library: obfuscation.enabled(Feature::MangleLibrary),
         symbol_mangling: obfuscation
             .enabled(Feature::MangleSymbols)
@@ -164,6 +165,11 @@ fn check_target(options: &BuildOptions) -> Result<&'static str> {
     ensure!(
         options.obfuscation.dummy.is_none() || target == "x86_64-unknown-linux-gnu",
         "--dummy 2048 requires the Linux x86-64 runtime analysis guard"
+    );
+    ensure!(
+        options.obfuscation.vm_depth == 0
+            || (target == "x86_64-unknown-linux-gnu" && options.obfuscation.enabled(Feature::Upx)),
+        "--vm requires UPX on the Linux x86-64 runtime"
     );
     ensure!(
         options
@@ -442,6 +448,9 @@ fn pack_artifact(
     if obfuscation.dummy == Some(DummyProgram::Game2048) {
         pack.args(["--dummy", "2048"]);
     }
+    if obfuscation.vm_depth != 0 {
+        pack.arg(format!("--vm-depth={}", obfuscation.vm_depth));
+    }
     if cfg!(windows) {
         pack.args([
             "--strip-relocs=0",
@@ -477,6 +486,10 @@ fn pack_artifact(
     ensure!(
         packed_audit.dummy_2048 == obfuscation.dummy.is_some(),
         "UPX dummy program does not match the selected policy"
+    );
+    ensure!(
+        packed_audit.vm_depth == obfuscation.vm_depth,
+        "UPX VM depth does not match the selected policy"
     );
     fs::remove_file(clean)?;
     fs::remove_file(&recovered)?;
@@ -1046,6 +1059,7 @@ struct BuildReport<'a> {
     obfuscation: &'a [&'a str],
     disabled_obfuscation: &'a BTreeSet<Feature>,
     dummy: Option<DummyProgram>,
+    vm_depth: u8,
     mangle_library: bool,
     symbol_mangling: Option<&'a symbols::Plan>,
     removed_metadata_symbols: &'a BTreeSet<String>,

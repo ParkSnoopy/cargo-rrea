@@ -69,6 +69,8 @@ Each selection disables the indicated transformation:
 | `--no-mangle` | Both library and symbol mangling |
 | `--no-upx` | Runtime UPX packing and packing-specific checks |
 | `--no-opaque` | Opaque stored-payload packing of executables and shared libraries, restoring normal UPX compression |
+| `--vm` | Nested UPX startup VM at depth 2 (Linux x86_64; requires UPX) |
+| `--vm-depth N` | Nested UPX VM depth 1–4; 0 disables it |
 | `--no-strip` | Forced debug/strip profile overrides and post-link metadata/static-symbol stripping |
 | `--no-remap-paths` | Compiler path remapping and absolute-build-path rejection |
 
@@ -92,8 +94,10 @@ The pass inserts bounded, randomly selected arithmetic kernels on never-taken br
 | Linux x86_64 executable or `.so` | `--opaque` stored-block mode by default, normal compression with `--no-opaque` |
 | Windows x86_64 executable or `.dll` | `--opaque` stored-image mode by default, normal compression with `--no-opaque` |
 | Any artifact with `--no-upx` | No UPX subprocess runs |
+| Linux x86_64 executable or `.so` with `--vm` | Nested startup VM at the selected depth, default 2 |
 
 The selected packing mode applies uniformly to every artifact in the runtime bundle.
+The VM option is opt-in and independent of opaque compression; it is rejected with `--no-upx` and on unsupported targets.
 Opaque mode is reversible scrambling, not encryption, and can increase output size.
 The bundled helper and its installation prerequisites remain required when runtime packing is disabled.
 
@@ -107,9 +111,21 @@ Ordinary launches retain application behavior.
 The game inherits standard input/output, uses `memfd_create` and executable `/proc/self/fd` access, and requires no sidecar, runtime download, or installed libc.
 If launching the selected game fails, the process exits with status 126 rather than entering the application.
 The option conflicts with `--no-upx` and rejects non-Linux targets before metadata discovery or tool acquisition.
-It is independent of `--no-dummy`, which controls LLVM's arithmetic routes.
+The analysis response is independent of `--no-dummy`, which controls LLVM's arithmetic routes.
 The selected response is recorded in policy/cache identity and build reports; the packed-header response bit must match before publication.
 The game can increase output size even with normal compression.
+
+### Nested VM
+
+`--vm` enables a bounded nested interpreter for the Linux x86-64 startup path; `--vm-depth=N` selects 1–4 and defaults to 2 when only `--vm` is present.
+Each launch derives a fresh instruction mapping, register assignment, and bytecode layout from the process auxiliary random bytes.
+The interpreter executes the initialization layers, verifies their bounded program state, and compares the result with a newly generated x86-64 native image.
+The native image is written to an anonymous memory file and mapped executable without a writable-executable mapping.
+The original executable is not rewritten on disk.
+
+This virtualizes startup initialization and integrity checks, not arbitrary application x86 instructions; payload decompression and application execution remain native.
+The checks provide tamper evidence and fail-closed behavior, not cryptographic authenticity or immunity to a controller of the process.
+The VM format requires the matching patched packer for recovery.
 
 ### Symbol selection
 

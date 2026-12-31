@@ -197,6 +197,7 @@ pub struct PackedInspection {
     pub header_offset: usize,
     pub opaque: bool,
     pub dummy_2048: bool,
+    pub vm_depth: u8,
     pub literal_hints: Vec<LiteralHint>,
 }
 
@@ -263,6 +264,23 @@ pub fn validate_packed(path: &Path) -> Result<PackedInspection> {
             "unexpected packed loader version"
         );
     }
+    let vm_depth = if format == 22 && data[header_offset + 7] & 0x10 != 0 {
+        let offset = data
+            .get(header_offset + 32..header_offset + 36)
+            .context("missing packed data offset")?;
+        let offset = u32::from_le_bytes(offset.try_into()?) as usize;
+        let block = data
+            .get(offset + 12..offset + 24)
+            .context("missing VM block header")?;
+        let tag = block[11];
+        ensure!(
+            tag & 0xf0 == 0xa0 && (1..=4).contains(&(tag & 15)),
+            "invalid VM configuration"
+        );
+        tag & 15
+    } else {
+        0
+    };
     // A literal anywhere in payload/overlay bytes is evidence, not proof of a header.
     let literal_hints = [
         "UPX!",
@@ -291,6 +309,7 @@ pub fn validate_packed(path: &Path) -> Result<PackedInspection> {
         header_offset,
         opaque: data[header_offset + 7] & 0x80 != 0,
         dummy_2048: data[header_offset + 7] & 0x40 != 0,
+        vm_depth,
         literal_hints,
     })
 }
@@ -300,8 +319,8 @@ fn valid_pack_header(header: &[u8], format: u8) -> bool {
     header[..4] == PACK_TAG
         && header[4..6] == [version, format]
         && matches!(header[6], 2..=10 | 14)
-        && (1..=10).contains(&(header[7] & 0x3f))
-        && (format == 22 || header[7] & 0x40 == 0)
+        && (1..=10).contains(&(header[7] & 0x0f))
+        && (format == 22 || header[7] & 0x50 == 0)
         && header[4..31]
             .iter()
             .map(|byte| u32::from(*byte))

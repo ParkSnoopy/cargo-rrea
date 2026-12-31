@@ -111,6 +111,8 @@ pub struct Obfuscation {
     pub disabled: BTreeSet<Feature>,
     #[serde(default)]
     pub dummy: Option<DummyProgram>,
+    #[serde(default)]
+    pub vm_depth: u8,
 }
 
 impl Obfuscation {
@@ -150,6 +152,21 @@ impl Args for Obfuscation {
                 .value_parser(clap::value_parser!(DummyProgram))
                 .conflicts_with("no-upx"),
         );
+        command = command.arg(
+            Arg::new("vm")
+                .long("vm")
+                .help("Enable nested UPX VM with default depth 2 (Linux x86-64)")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("no-upx"),
+        );
+        command = command.arg(
+            Arg::new("vm-depth")
+                .long("vm-depth")
+                .value_name("DEPTH")
+                .help("Set nested UPX VM depth 0..4; 0 disables it")
+                .value_parser(clap::value_parser!(u8).range(0..=4))
+                .conflicts_with("no-upx"),
+        );
         command.arg(
             Arg::new("no-mangle")
                 .long("no-mangle")
@@ -173,6 +190,10 @@ impl FromArgMatches for Obfuscation {
     fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
         Ok(Self {
             dummy: matches.get_one::<DummyProgram>("dummy").copied(),
+            vm_depth: matches
+                .get_one::<u8>("vm-depth")
+                .copied()
+                .unwrap_or_else(|| if matches.get_flag("vm") { 2 } else { 0 }),
             disabled: FEATURES
                 .iter()
                 .filter(|(_, flag, _, _)| matches.get_flag(flag))

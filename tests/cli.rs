@@ -590,6 +590,14 @@ fn real_2048_analysis_response_preserves_normal_behavior() -> Result<()> {
     )
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "runs the native pipeline with nested UPX virtual machines"]
+fn real_vm_pipeline_preserves_behavior() -> Result<()> {
+    verify_native_pipeline(&["--offline", "--vm"], &[])?;
+    verify_native_pipeline(&["--offline", "--vm-depth=3", "--no-opaque"], &["opaque"])
+}
+
 fn verify_native_pipeline(selection: &[&str], disabled: &[&str]) -> Result<()> {
     let root = fixture()?;
     verify_native_fixture(&root, selection, disabled).map_err(|error| {
@@ -931,6 +939,10 @@ fn policy_arguments(report: &serde_json::Value) -> Result<Vec<String>> {
     if let Some(program) = report["dummy"].as_str() {
         arguments.extend(["--dummy".to_owned(), program.to_owned()]);
     }
+    let depth = report["vm_depth"].as_u64().context("missing VM depth")?;
+    if depth != 0 {
+        arguments.push(format!("--vm-depth={depth}"));
+    }
     Ok(arguments)
 }
 
@@ -945,7 +957,8 @@ fn verify_rebuilt_policy(target: &Path, original: &Distribution) -> Result<()> {
     ensure!(
         report["disabled_obfuscation"] == original.report["disabled_obfuscation"]
             && report["obfuscation"] == original.report["obfuscation"]
-            && report["dummy"] == original.report["dummy"],
+            && report["dummy"] == original.report["dummy"]
+            && report["vm_depth"] == original.report["vm_depth"],
         "republication changed policy"
     );
     Ok(())
