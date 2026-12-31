@@ -1,7 +1,10 @@
 [licenses]
 allow = [
     # Self
-    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+
+    # Bundled UPX (not part of Cargo Deny's dependency graph)
+    "GPL-2.0-or-later",
 
     # Thirdparty
     "MIT",
