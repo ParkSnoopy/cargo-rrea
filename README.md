@@ -89,6 +89,8 @@ UPX is built from the bundled [ParkSnoopy/upx](https://github.com/ParkSnoopy/upx
 
 The Linux startup guard crashes on analysis detection by default. `--dummy 2048` replaces that response with the console game from `https://github.com/mevdschee/2048.c`; ordinary launches still run the application. The game is embedded, needs no sidecar or runtime download, and applies to both packing modes and shared libraries. A library detection replaces the entire host process. `--no-dummy` independently disables LLVM dummy-code routes, not this runtime response.  
 
+Each packed executable and library also forks a watchdog child that keeps re-checking for an attached tracer every 2-6 seconds while the program runs, so a debugger attached after startup is killed with SIGKILL within one interval. Fully packed bundles therefore show two extra processes named like the program, and the first block header of every packed artifact is size-masked so flipping the stored VM or response bytes breaks startup instead of disabling the selection.  
+
 Recovery requires the matching patched packer because stock UPX does not support the modified format.  
 
 ## Limits
@@ -98,6 +100,8 @@ Recovery requires the matching patched packer because stock UPX does not support
 - Rust strings and recognizable code can remain. UPX packing is reversible, not encryption.  
 - Changed packer identifiers do not prevent structural recognition or manual unpacking.  
 - The fork's Linux startup guard can terminate a packed program when an analysis-tool process name is visible, even if that tool is unrelated.  
+- A controller that finds and kills the watchdog children can still attach a debugger; the watchdogs are ordinary visible processes.  
+- Clearing a bound configuration byte corrupts the packed block sizes on purpose: the binary dies instead of running without the selected VM, and only the matching packer can rebuild a valid variant.  
 - Modified UPX requires GPL-compatible programs under the [upstream license](thirdparty/upx/LICENSE).  
 - Only build projects you trust: their build scripts and procedural macros execute during compilation.  
 

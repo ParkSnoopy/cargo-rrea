@@ -115,11 +115,21 @@ The analysis response is independent of `--no-dummy`, which controls LLVM's arit
 The selected response is recorded in policy/cache identity and build reports; the packed-header response bit must match before publication.
 The game can increase output size even with normal compression.
 
+Each packed executable and shared library forks a watchdog child before restoring its payload.
+The child never runs application code, keeps a frozen copy of the stub, and re-checks the parent's `TracerPid` every 2-6 seconds; a traced parent is killed with SIGKILL, which also lands on a ptrace-frozen process, and the child then runs the selected analysis response.
+The child exits once the application exits, so fully packed bundles show two extra processes named like the program, and a controller that kills those children can still attach a debugger.
+The guard also rejects a `/proc` that is not procfs, which hides the scan input inside a mount namespace.
+
+Every Linux x86-64 packed artifact stores its first block header with masked size fields.
+`decoy()` removes the guard-keyed half and the VM loader removes the VM-keyed half after native-image verification, so flipping the VM configuration byte, removing the guard call, or removing the VM call corrupts the sizes and the binary dies instead of silently dropping the build-time selection.
+Level byte bit 5 marks the masked format for the matching packer, whose recovery stays byte-identical; stock and older packers reject the masked header.
+
 ### Nested VM
 
 `--vm` enables a bounded nested interpreter for the Linux x86-64 startup path; `--vm-depth=N` selects 1–4 and defaults to 2 when only `--vm` is present.
 Each launch derives a fresh instruction mapping, register assignment, and bytecode layout from the process auxiliary random bytes.
 The interpreter executes the initialization layers, verifies their bounded program state, and compares the result with a newly generated x86-64 native image.
+The compiled program is real choreography: its instructions call the tracer check, the fake-procfs check, and the guard-keyed size unmask through fixed native handlers, so with a VM build the guard decision itself executes as VM bytecode with per-launch encodings and the stub skips its native copies of those three checks.
 The native image is written to an anonymous memory file and mapped executable without a writable-executable mapping.
 The original executable is not rewritten on disk.
 
